@@ -48,7 +48,7 @@ static class Setup {
   static void Uninstall(){string app=Path.Combine(Root,"CodexNotice.exe");if(File.Exists(app)){using(var p=Process.Start(new ProcessStartInfo(app,"--uninstall-hooks"){UseShellExecute=false,CreateNoWindow=true})){if(!p.WaitForExit(8000)||p.ExitCode!=0)throw new Exception("无法安全移除 Hooks，未删除程序，请在设置中先停用接入。");}}
     foreach(string name in new[]{Shortcut,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"Codex 消息通知.lnk")})if(File.Exists(name))File.Delete(name);
     using(var run=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true))if(run!=null)run.DeleteValue("CodexNotice",false);Registry.CurrentUser.DeleteSubKeyTree(Key,false);
-    foreach(string name in new[]{"CodexNotice.exe","CodexNotice.exe.config","README-中文.md"}){string path=Path.Combine(Root,name);if(File.Exists(path))File.Delete(path);}
+    foreach(string name in new[]{"CodexNotice.exe","CodexNotice.exe.config","README.md","README-中文.md"}){string path=Path.Combine(Root,name);if(File.Exists(path))File.Delete(path);}
     // The running 12 KB uninstaller is kept; no delayed shell deletion touches other directories.
   }
 }
