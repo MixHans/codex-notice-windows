@@ -28,6 +28,7 @@ namespace CodexNotice {
           else using(var fill=new LinearGradientBrush(new PointF(1,1),new PointF(14,16),Color.FromArgb(52,59,63),Color.FromArgb(14,18,20)))g.FillPath(fill,tile);
           using(var edge=new Pen(Color.FromArgb(size<48?80:115,112,123,126),.15f))g.DrawPath(edge,tile);
         }
+        g.TranslateTransform(.8f,.8f);g.ScaleTransform(.9f,.9f);
         using(var box=new GraphicsPath()) {
           box.AddLines(new[]{new PointF(5.35f,8.6f),new PointF(4.55f,8.6f),new PointF(3.1f,11.05f),new PointF(3.1f,12.25f)});
           box.AddBezier(3.1f,12.25f,3.1f,12.7f,3.4f,12.95f,3.9f,12.95f);
