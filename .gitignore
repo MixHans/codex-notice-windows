@@ -1,0 +1,7 @@
+release/
+.local/
+*.user
+*.log
+.env
+data/
+*.dpapi

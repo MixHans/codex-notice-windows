@@ -1,0 +1,23 @@
+name: Windows native build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, isolated tests, package
+        shell: powershell
+        run: .\scripts\package.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CodexNotice-Windows-x64
+          path: |
+            release/CodexNotice-Setup-1.0.0-x64.exe
+            release/SHA256SUMS.txt
+            release/tests.json
+            release/dashboard.png
