@@ -17,7 +17,7 @@ jobs:
         with:
           name: CodexNotice-Windows-x64
           path: |
-            release/CodexNotice-Setup-1.0.0-x64.exe
+            release/CodexNotice-Setup-*-x64.exe
             release/SHA256SUMS.txt
             release/tests.json
             release/dashboard.png
