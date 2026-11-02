@@ -51,24 +51,50 @@ namespace CodexNotice {
   }
   public sealed class Template {
     public string Type="text";
-    public string Body="【{event}】{project}\n{summary}\n会话：{session}\n时间：{time}\n{action}";
+    public const string LegacyBody="【{event}】{project}\n{summary}\n会话：{session}\n时间：{time}\n{action}";
+    public string Body=LegacyBody;
+    public static Template Recommended(string kind) {
+      string title,content;
+      switch(kind) {
+        case "progress":title="🚀 任务开始 / 继续";content="进展：{summary}";break;
+        case "needs_input":title="❓ 待你回复";content="问题：<font color=\"warning\">{summary}</font>\n**操作：{action}**";break;
+        case "approval":title="⏸️ 待你审批";content="申请：<font color=\"warning\">{summary}</font>\n**操作：{action}**";break;
+        case "ended":title="🏁 本轮执行结束";content="摘要：{summary}\n{action}";break;
+        case "interrupted":title="⏹️ 任务已中断";content="情况：<font color=\"warning\">{summary}</font>\n{action}";break;
+        case "paused":title="⏸️ 任务明确暂停";content="情况：<font color=\"warning\">{summary}</font>\n{action}";break;
+        case "test":title="🧪 通知测试";content="<font color=\"info\">{summary}</font>\n{action}";break;
+        default:throw new ArgumentException("该状态没有已接入的推荐模板");
+      }
+      return new Template {Type="markdown",Body="### "+title+"｜{project}\n> 会话：{session}\n\n"+content+"\n<font color=\"comment\">{time}</font>"};
+    }
   }
   public sealed class Config {
-    public int Version=1;
+    public int Version=1,TemplateRevision=0;
+    [ScriptIgnore] public bool TemplatesUpgraded;
     public bool Enabled=true,Startup=false,Debug=false;
     public string Webhook="",Theme="system",Scope="all",CodexPath="";
     public List<string> Projects=new List<string>(),Threads=new List<string>();
     public Dictionary<string,Template> Templates=new Dictionary<string,Template>();
-    public static readonly string[] Kinds={"progress","needs_input","approval","ended","interrupted","paused","failed","test"};
-    public Config() { foreach(string kind in Kinds) Templates[kind]=new Template(); }
-    public static Config Load() { if(!File.Exists(Files.At("settings.json"))) return new Config(); var c=Json.Read<Config>(File.ReadAllText(Files.At("settings.json"))); c.Validate(); return c; }
+    public static readonly string[] Kinds={"progress","needs_input","approval","ended","interrupted","paused","test"};
+    public Config() { foreach(string kind in Kinds) Templates[kind]=Template.Recommended(kind); }
+    public static Config Load() { if(!File.Exists(Files.At("settings.json"))) return new Config(); var c=Json.Read<Config>(File.ReadAllText(Files.At("settings.json"))); c.Validate();c.UpgradeTemplates();return c; }
+    public void UpgradeTemplates() {
+      if(TemplateRevision>=1)return;
+      foreach(string k in Kinds)if(Templates[k].Type=="text"&&Templates[k].Body==Template.LegacyBody)Templates[k]=Template.Recommended(k);
+      TemplateRevision=1;TemplatesUpgraded=true;
+    }
+    public void SaveTemplateUpgrade() {
+      if(!TemplatesUpgraded)return;
+      string path=Files.At("settings.json");if(File.Exists(path)){Directory.CreateDirectory(Files.At("backups"));File.Copy(path,Files.At("backups/settings.before-templates-"+DateTime.UtcNow.ToString("yyyyMMddHHmmssfff")+".json"));}
+      Save();Log.Write("info","default_templates_updated","仅更新未改动的旧默认模板，用户自定义模板保留");
+    }
     public void Validate() {
       if(Version!=1 || !new[]{"all","selected"}.Contains(Scope) || !new[]{"light","dark","system"}.Contains(Theme) || Projects==null || Threads==null || Templates==null || Projects.Count>500 || Threads.Count>500) throw new Exception("设置结构无法识别，已停止通知，请修复本地配置");
       foreach(string p in Projects) if(!Path.IsPathRooted(p)) throw new Exception("项目需要绝对路径");
       foreach(string t in Threads) if(!Regex.IsMatch(t??"",@"^[\w-]{1,120}$")) throw new Exception("会话编号格式无效");
-      foreach(string k in Kinds) { if(!Templates.ContainsKey(k)) Templates[k]=new Template(); var t=Templates[k]; if(t==null || !new[]{"text","markdown"}.Contains(t.Type) || t.Body==null || t.Body.Length>12000) throw new Exception("模板无效，只支持文本和企微 Markdown"); foreach(Match m in Regex.Matches(t.Body,@"\{([^{}]+)\}")) if(!new[]{"event","project","summary","session","turn","time","action"}.Contains(m.Groups[1].Value)) throw new Exception("模板含未知变量："+m.Groups[1].Value); }
+      foreach(string k in Kinds) { if(!Templates.ContainsKey(k)) Templates[k]=Template.Recommended(k); var t=Templates[k]; if(t==null || !new[]{"text","markdown"}.Contains(t.Type) || t.Body==null || t.Body.Length>12000) throw new Exception("模板无效，只支持文本和企微 Markdown"); foreach(Match m in Regex.Matches(t.Body,@"\{([^{}]+)\}")) if(!new[]{"event","project","summary","session","turn","time","action"}.Contains(m.Groups[1].Value)) throw new Exception("模板含未知变量："+m.Groups[1].Value); }
     }
-    public void Save() { Validate(); Files.Atomic(Files.At("settings.json"),Json.Write(this)); }
+    public void Save() { Validate();TemplateRevision=1;Files.Atomic(Files.At("settings.json"),Json.Write(this));TemplatesUpgraded=false; }
     [ScriptIgnore] public string Url { get { return Files.Unprotect(Webhook); } }
   }
   public static class Safe {
@@ -92,6 +118,7 @@ namespace CodexNotice {
     public static bool Url(string value) {
       Uri uri; return Uri.TryCreate(value,UriKind.Absolute,out uri) && uri.Scheme=="https" && uri.Host=="qyapi.weixin.qq.com" && uri.IsDefaultPort && uri.AbsolutePath=="/cgi-bin/webhook/send" && String.IsNullOrEmpty(uri.UserInfo) && String.IsNullOrEmpty(uri.Fragment) && Regex.IsMatch(uri.Query,@"^\?key=[A-Za-z0-9_-]{8,200}$");
     }
+    public static string MarkdownValue(string text) {return Regex.Replace(text,@"[\\`*_\[\]#|]",m=>"\\"+m.Value);}
     public static string Label(string kind) { switch(kind) { case "progress":return "任务开始 / 继续";case "needs_input":return "需要回答";case "approval":return "需要审批";case "ended":return "本轮执行结束";case "interrupted":return "任务已中断";case "paused":return "任务明确暂停";case "failed":return "任务明确失败";default:return "测试通知"; } }
   }
   public sealed class Event {
@@ -222,9 +249,12 @@ namespace CodexNotice {
     }
     public string Render(Event e) {
       var t=Config.Templates[e.Kind];string action=e.Kind=="needs_input"?"请回到原 Codex 会话回答。":e.Kind=="approval"?"请回到原 Codex 审批窗口核对并处理。":e.Kind=="test"?"这是发送器测试，不代表自动事件接入已验证。":"请到原 Codex 会话查看详情。";
-      var values=new Dictionary<string,string>{{"event",Safe.Label(e.Kind)},{"project",e.Project},{"summary",e.Summary},{"session",e.Session},{"turn",e.Turn},{"time",new DateTimeOffset(DateTime.Parse(e.At).ToLocalTime()).ToString("yyyy-MM-dd HH:mm:ss zzz")},{"action",action}};
-      string body=Regex.Replace(t.Body,@"\{([^{}]+)\}",m=>values.ContainsKey(m.Groups[1].Value)?Safe.Brief(values[m.Groups[1].Value],600):"");
-      return Safe.Utf8(body,t.Type=="markdown"?4096:2048);
+      var values=new Dictionary<string,string>{{"event",Safe.Label(e.Kind)},{"project",Safe.Brief(e.Project,80)},{"summary",Safe.Brief(e.Summary,180)},{"session",e.Session},{"turn",e.Turn},{"time",new DateTimeOffset(DateTime.Parse(e.At).ToLocalTime()).ToString("yyyy-MM-dd HH:mm:ss zzz")},{"action",action}};
+      foreach(string key in values.Keys.ToArray()){values[key]=Safe.Brief(values[key],600);if(t.Type=="markdown")values[key]=Safe.MarkdownValue(values[key]);}
+      Func<string> compose=()=>Regex.Replace(t.Body,@"\{([^{}]+)\}",m=>values.ContainsKey(m.Groups[1].Value)?values[m.Groups[1].Value]:"");
+      string body=compose();int limit=t.Type=="markdown"?4096:2048;
+      if(t.Type=="markdown"&&Encoding.UTF8.GetByteCount(body)>limit){foreach(string key in values.Keys.ToArray())values[key]=Safe.Utf8(values[key],240);body=compose();if(Encoding.UTF8.GetByteCount(body)>limit)body=Regex.Replace(body,@"<[^>\r\n]*>","");}
+      return Safe.Utf8(body,limit);
     }
     public void Queue(Event e) {
       if(State.Outbox.Count>=200){State.LastError="outbox_full";Log.Write("warn","outbox_full");return;}

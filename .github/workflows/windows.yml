@@ -21,3 +21,6 @@ jobs:
             release/SHA256SUMS.txt
             release/tests.json
             release/dashboard.png
+            release/app.ico
+            release/icon-*.png
+            release/icons-preview.png

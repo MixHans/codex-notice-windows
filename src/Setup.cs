@@ -41,7 +41,7 @@ static class Setup {
       if(!File.Exists(Path.Combine(stage,"CodexNotice.exe")))throw new Exception("安装包缺少程序");
       foreach(string path in Directory.GetFiles(stage)){string target=Path.Combine(Root,Path.GetFileName(path));if(File.Exists(target))File.Replace(path,target,null);else File.Move(path,target);}
       Link(Shortcut);Link(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"Codex 消息通知.lnk"));
-      using(var key=Registry.CurrentUser.CreateSubKey(Key)){key.SetValue("DisplayName","Codex 消息通知");key.SetValue("DisplayVersion","1.0.1");key.SetValue("Publisher","xmy953538104");key.SetValue("InstallLocation",Root);key.SetValue("UninstallString","\""+Path.Combine(Root,"Uninstall.exe")+"\" /uninstall");key.SetValue("NoModify",1);key.SetValue("NoRepair",1);}
+      using(var key=Registry.CurrentUser.CreateSubKey(Key)){key.SetValue("DisplayName","Codex 消息通知");key.SetValue("DisplayVersion","1.0.2");key.SetValue("Publisher","xmy953538104");key.SetValue("InstallLocation",Root);key.SetValue("UninstallString","\""+Path.Combine(Root,"Uninstall.exe")+"\" /uninstall");key.SetValue("NoModify",1);key.SetValue("NoRepair",1);}
     }finally{if(Directory.Exists(stage))Directory.Delete(stage,true);}
   }
   static void Link(string path){object shortcut=Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));try{var link=(IShellLinkW)shortcut;link.SetPath(Path.Combine(Root,"CodexNotice.exe"));link.SetWorkingDirectory(Root);link.SetDescription("轻量 Codex 企微 Webhook 通知 · xmy953538104");((IPersistFile)shortcut).Save(path,true);}finally{Marshal.FinalReleaseComObject(shortcut);}}
