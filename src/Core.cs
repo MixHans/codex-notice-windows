@@ -23,9 +23,16 @@ namespace CodexNotice {
     public static IEnumerable<object> Rows(object v) { var values=v as IList;return values==null?new object[0]:values.Cast<object>(); }
   }
   public static class Files {
-    public static string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CodexNotice","data");
+    public static string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex-notice","data");
     public static string Home { get { return Environment.GetEnvironmentVariable("CODEX_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex"); } }
     public static string At(string name) { return Path.Combine(Root,name); }
+    public static void Migrate(string legacy) {
+      // Packaged desktop parents can virtualize LocalAppData; migrate from the interactive user's view once.
+      if(File.Exists(At("settings.json")) || !File.Exists(Path.Combine(legacy,"settings.json")))return;
+      foreach(string name in new[]{"settings.json","state.json"}) {string from=Path.Combine(legacy,name);if(File.Exists(from)&&!File.Exists(At(name)))File.Copy(from,At(name));}
+      string logs=Path.Combine(legacy,"logs");if(Directory.Exists(logs))foreach(string from in Directory.GetFiles(logs,"runtime.log*")){string to=At("logs/"+Path.GetFileName(from));if(!File.Exists(to))File.Copy(from,to);}
+      Log.Write("info","legacy_data_migrated","已保留本机密文设置及历史；旧目录未删除");
+    }
     public static void Prepare() {
       Directory.CreateDirectory(Root);
       var security=new DirectorySecurity(); security.SetAccessRuleProtection(true,false);

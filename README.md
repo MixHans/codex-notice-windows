@@ -1,12 +1,12 @@
 # Codex 消息通知
 
-作者 **xmy953538104** · 版本 **1.0.0** · Windows x64 / .NET Framework 4.8。
+作者 **xmy953538104** · 版本 **1.0.1** · Windows x64 / .NET Framework 4.8。
 
 独立重写的单向企业微信群 Webhook 通知器。原生 C# 托盘窗口，不携带 Node、浏览器、Bot SDK 或 Codex 引擎。不接收企微消息，不管理任务，不替代或操作 Codex 的原生问题和审批窗口。
 
 ## 使用
 
-1. 运行 `release/CodexNotice-Setup-1.0.0-x64.exe`。安装至 `%LOCALAPPDATA%\Programs\CodexNotice`，桌面及开始菜单入口名为 **Codex 消息通知**。
+1. 运行 `release/CodexNotice-Setup-1.0.1-x64.exe`。安装至 `%LOCALAPPDATA%\Programs\CodexNotice`，桌面及开始菜单入口名为 **Codex 消息通知**。
 2. 打开 **设置 → 连接与外观**，仅在本机粘贴企微群机器人的完整 Webhook，保存。空地址允许保存，暂不发送。不需要 Bot ID、Secret 或重新登录 Codex。
 3. 点主界面 **测试推送**。群里应显示“测试通知”；历史中 `delivered` 代表 HTTP 和企微 `errcode=0`，不保证手机通知栏弹出。手机提醒还取决于企微、系统及群的通知设置。
 4. **设置 → Codex 接入 → 启用 / 修复接入**。备份并合并 Hooks，只替换旧 CodexWeCom 助手拥有的五项和旧问题桥规则。其他 Hooks、项目说明、config.toml、认证、沙箱和审批策略保留。
@@ -52,7 +52,7 @@ text 内容不超过 **2048 UTF-8 字节**；markdown 不超过 **4096 字节**�
 
 ## 配置、日志、关闭与卸载
 
-固定配置：`%LOCALAPPDATA%\CodexNotice\data\settings.json`。Webhook 是当前 Windows 用户 DPAPI 密文；只在设置窗口更改，不在对话或命令参数粘贴。配置不依赖 Hook 当前目录。数据目录 ACL 限当前用户，源码及安装包没有真实地址。
+固定配置：`%USERPROFILE%\.codex-notice\data\settings.json`。Webhook 是当前 Windows 用户 DPAPI 密文；只在设置窗口更改，不在对话或命令参数粘贴。配置不依赖 Hook 当前目录。数据目录 ACL 限当前用户，源码及安装包没有真实地址。
 
 - 运行状态、去重、队列和 50 条历史：同目录 `state.json`。
 - 日志：同目录 `logs\runtime.log` 及三个轮转文件。调试模式默认关；增加事件类型、过滤、重复、组件记录，仍不保存原始 Hook JSON、密钥、命令和工具结果。
