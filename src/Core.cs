@@ -100,13 +100,13 @@ namespace CodexNotice {
     public bool Resolved;
     public static Event Parse(Dictionary<string,object> raw) {
       string name=Json.S(raw,"hook_event_name"),session=Json.S(raw,"session_id"),turn=Json.S(raw,"turn_id");
-      if(!Regex.IsMatch(session,@"^[\w-]{1,120}$") || raw.ContainsKey("agent_id") || raw.ContainsKey("subagent_id")) return null;
+      if(!Regex.IsMatch(session,@"^[\w-]{1,120}$") || Json.S(raw,"agent_id")!="" || Json.S(raw,"subagent_id")!="") return null;
       var e=new Event { Session=session,Turn=Regex.IsMatch(turn,@"^[\w-]{1,120}$")?turn:"",Request=Json.S(raw,"tool_use_id"),Cwd=Json.S(raw,"cwd"),At=DateTime.UtcNow.ToString("o"),Order=DateTime.UtcNow.Ticks,Source=name };
       try { e.Project=Safe.Brief(new DirectoryInfo(e.Cwd).Name,80); } catch { e.Project="未确认项目"; }
       switch(name) {
         case "SessionStart":e.Kind="catalog"; break;
         case "UserPromptSubmit":e.Kind="progress";e.Summary="已收到新的任务输入，执行结果尚未确认。";break;
-        case "PermissionRequest":e.Kind="approval";e.Summary=Safe.Brief(Json.S(Json.Obj(raw.ContainsKey("tool_input")?raw["tool_input"]:null),"description"));if(e.Summary=="") e.Summary="有操作等待审批，请回 Codex 核对真实范围。";break;
+        case "PermissionRequest":e.Kind="approval";if(e.Request=="")e.Request=Guid.NewGuid().ToString("N");e.Summary=Safe.Brief(Json.S(Json.Obj(raw.ContainsKey("tool_input")?raw["tool_input"]:null),"description"));if(e.Summary=="") e.Summary="有操作等待审批，请回 Codex 核对真实范围。";break;
         case "NeedsInput":e.Kind="needs_input";e.Summary="Codex 有问题等待你回答，请查看原聊天。";break;
         case "Paused":e.Kind="paused";e.Summary="已显式标记本任务暂停，请回原会话查看原因。";break;
         case "InputResolved":e.Kind="resolved";e.Resolved=true;break;
