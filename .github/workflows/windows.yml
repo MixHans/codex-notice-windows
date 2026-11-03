@@ -20,7 +20,9 @@ jobs:
             release/CodexNotice-Setup-*-x64.exe
             release/SHA256SUMS.txt
             release/tests.json
+            release/package-tests.json
             release/dashboard.png
+            release/application-icons.png
             release/app.ico
             release/icon-*.png
             release/icons-preview.png

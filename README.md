@@ -1,18 +1,20 @@
 # Codex 消息通知
 
-作者 **xmy953538104** · 版本 **1.0.2** · Windows x64 / .NET Framework 4.8。
+作者 **xmy953538104** · 版本 **1.0.3** · Windows x64 / .NET Framework 4.8。
 
 独立重写的单向企业微信群 Webhook 通知器。原生 C# 托盘窗口，不携带 Node、浏览器、Bot SDK 或 Codex 引擎。不接收企微消息，不管理任务，不替代或操作 Codex 的原生问题和审批窗口。
 
 ## 使用
 
-1. 运行 `release/CodexNotice-Setup-1.0.2-x64.exe`。安装至 `%LOCALAPPDATA%\Programs\CodexNotice`，桌面及开始菜单入口名为 **Codex 消息通知**。
+1. 运行 `release/CodexNotice-Setup-1.0.3-x64.exe`。安装至 `%LOCALAPPDATA%\Programs\CodexNotice`，桌面及开始菜单入口名为 **Codex 消息通知**。
 2. 打开 **设置 → 连接与外观**，仅在本机粘贴企微群机器人的完整 Webhook，保存。空地址允许保存，暂不发送。不需要 Bot ID、Secret 或重新登录 Codex。
 3. 点主界面 **测试推送**。群里应显示“测试通知”；历史中 `delivered` 代表 HTTP 和企微 `errcode=0`，不保证手机通知栏弹出。手机提醒还取决于企微、系统及群的通知设置。
 4. **设置 → Codex 接入 → 启用 / 修复接入**。备份并合并 Hooks，只替换旧 CodexWeCom 助手拥有的五项和旧问题桥规则。其他 Hooks、项目说明、config.toml、认证、沙箱和审批策略保留。
 5. 点 **审查 Hooks**，在实际打开的 Codex CLI 输入 `/hooks`，亲自审查 `[CodexNotice passive notifications]` 五项；本工具不写入信任状态。关闭审查 CLI，点 **重新检测**。
 6. 在原生 Codex 中进行真实任务，确认主界面“最近真实事件”更新。首次加载可能需新开/恢复原聊天，已有运行中的桌面会话是否即时加载，以收到事件为准；不要中止正在进行的任务来强行验证。
 7. 日常关闭主窗口仅收起至托盘，双击托盘恢复。可开启开机自启。无需额外终端。退出、关机、睡眠期间不能实时发送。
+
+1.0.3 修复多屏与虚拟桌面：双击托盘、桌面/开始菜单快捷方式，或从托盘点“设置”，会把已有主窗口及正在打开的设置/日志/文件选择对话框带到**当前虚拟桌面、鼠标所在屏幕**，优先激活等待操作的弹窗，不重建设置、不丢未保存内容。显示器断开时重新约束可见窗口；最小化窗口保留还原尺寸，恢复时再校正。不会移动其他应用或创建、切换、删除用户的虚拟桌面。恢复调用失败会记录 `window_desktop_*` 日志；仍可在 Windows 任务视图手动移动。
 
 ## 图片需求对应功能
 
@@ -26,7 +28,7 @@
 | 主题 | 浅色、深色、跟随系统；系统跟随仅 Windows 11，旧系统用浅色 |
 | 统计 | 按系统本地日期统计成功消息，00:00 后首次刷新（最多约 1.5 秒）归零；重启保留 |
 | 日志 | 默认运行日志、可选调试模式、内置查看/打开目录、无消息正文的诊断导出；日志滚动约 4 MiB |
-| 图标 | 薄荷绿上升箭头与银白盒托；16～256 px 八尺寸重绘；程序、托盘、安装包统一图标 |
+| 图标 | 薄荷绿上升箭头与银白盒托；16～256 px 八尺寸；程序文件、窗口标题栏/任务栏、托盘、桌面/开始菜单快捷方式、安装/卸载器和应用列表统一 |
 
 ## 自动事件与准确性
 
@@ -76,11 +78,14 @@ cd C:\Users\XMY\Documents\CodexNotice
 
 构建生成原生程序、界面渲染图、结构化测试记录、安装包和 SHA-256。运行 `CodexNotice.exe --doctor` 可做无模型调用的公开协议检查（GUI 子系统程序，命令行需重定向输出并等待退出）。测试用隔离目录、mock Webhook，不代表手机真实收到。
 
+`release\Tests.exe --desktop-check release\desktop-live-check.json` 可在本机交互会话做公开虚拟桌面 API 自检：只把自身测试窗口移到已发现的其他虚拟桌面再恢复，同时检查未保存的模态输入。没有其他已发现桌面时明确记录跳过跨桌面实测，不创建测试聊天或虚拟桌面。不拔接显示器；物理断屏用几何回归模拟，实际拔接需要在相应硬件环境复核。
+
 真实验收顺序：填写新窗口 Webhook → 测试通知 → 审查 Hook → 在现有/自己创建的聊天做简单只读任务 → 普通选择题（保留电脑表单）→ 本人手动中断一个无害任务 → 本人触发和处理正常审批。不要用自动批准绕过验收。具体已通过项目见 `docs/验收记录.md` 及本机 release 证据。
 
 ## 核对的官方文档
 
 - [OpenAI Hooks](https://learn.chatgpt.com/docs/hooks)：输入、输出、事件、配置、信任与执行限制。
 - [企业微信消息推送说明](https://developer.work.weixin.qq.com/document/path/99110)：企微开发文档中原群机器人说明现位于此页；已直接读取官方页面核对 2048/4096 字节、text/markdown 及每分钟 20 条限制。[旧入口](https://developer.work.weixin.qq.com/document/path/91770)。
+- [Windows 公开虚拟桌面 API](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-ivirtualdesktopmanager)：仅查询和移动本程序窗口，不使用与 Windows 版本绑定的私有桌面接口。[窗口大小图标](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-seticon)及 [Shell 局部刷新](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shchangenotify)。
 
 安装包未代码签名，Windows 可能提示未知发布者，请核对随包 SHA-256。

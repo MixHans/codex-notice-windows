@@ -21,6 +21,7 @@ static class Tests {
   static void Ready(Engine engine){engine.Config.Webhook=Files.Protect("https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=MOCK_ONLY_12345678");engine.State.Attempts.Clear();foreach(var d in engine.State.Outbox)d.Next=DateTime.UtcNow.AddSeconds(-1);}
   [STAThread]static int Main(string[] args){if(args.Length==2&&args[0]=="--capture"){if(!Path.GetFullPath(args[1]).StartsWith(Path.Combine(Path.GetTempPath(),"CodexNotice-测试-"),StringComparison.OrdinalIgnoreCase))return 2;Files.Root=args[1];Capture.Stdin();return 0;}string root=Files.Root;var dirs=new List<string>();try{
     Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+    if(args.Length==2&&args[0]=="--desktop-check")return WindowsTests.Live(args[1]);
     Assert(Safe.Url("https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=MOCK_ONLY_12345678"),"valid_wecom_endpoint");
     foreach(string url in new[]{"","http://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=invalid","https://qyapi.weixin.qq.com.evil.test/cgi-bin/webhook/send?key=invalid","https://user@qyapi.weixin.qq.com/cgi-bin/webhook/send?key=invalid","https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=invalid#x"})Assert(!Safe.Url(url),"reject_unsafe_url");
     Assert(Webhook.Result("{\"errcode\":0,\"errmsg\":\"ok\"}")=="","business_success");Assert(Webhook.Result("{\"errcode\":93000}")=="wecom_93000","business_error");foreach(string s in new[]{"{}","null","<html>","{\"errcode\":\"0\"}"})Assert(Webhook.Result(s)=="unexpected_response","unexpected_response");
@@ -54,6 +55,7 @@ static class Tests {
     if(args.Length>0)File.WriteAllText(Path.Combine(Path.GetDirectoryName(args[0]),"template-previews.json"),Json.Write(samples),new UTF8Encoding(false));
     using(var form=new MainWindow(engine,false)){form.Location=new Point(-20000,12000);Ui.Fit(form);Assert(Screen.FromRectangle(form.Bounds).WorkingArea.IntersectsWith(form.Bounds),"offscreen_window_recovery");form.ClientSize=new Size(570,540);Theme.Apply(form,new Config {Theme="light"});form.Show();Application.DoEvents();using(var image=new Bitmap(form.Width,form.Height)){form.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));image.Save(args.Length>0?args[0]:"dashboard.png");}form.Hide();}
     using(var settings=new SettingsWindow(engine,new Discovery(),()=>Task.FromResult(0))){Theme.Apply(settings,new Config {Theme="dark"});Assert(settings.Controls.Count>0,"native_settings_constructs_dark_theme");}
+    WindowsTests.Run(Assert);
     Console.WriteLine(Json.Write(new{passed=passed,checks=names,realWebhookDelivery=false,liveHooks=false}));return 0;
   }catch(Exception e){Console.Error.WriteLine(e.Message);return 1;}finally{Files.Root=root;foreach(string dir in dirs)if(dir.StartsWith(Path.Combine(Path.GetTempPath(),"CodexNotice-测试-"),StringComparison.OrdinalIgnoreCase)&&Directory.Exists(dir))Directory.Delete(dir,true);}}
 }
