@@ -53,6 +53,7 @@ namespace CodexNotice {
     public string Type="text";
     public const string LegacyBody="【{event}】{project}\n{summary}\n会话：{session}\n时间：{time}\n{action}";
     public string Body=LegacyBody;
+    public void Validate() {if(!new[]{"text","markdown"}.Contains(Type)||Body==null||Body.Length>12000)throw new Exception("模板无效，只支持文本和企微 Markdown");foreach(Match m in Regex.Matches(Body,@"\{([^{}]+)\}"))if(!new[]{"event","project","summary","session","turn","time","action"}.Contains(m.Groups[1].Value))throw new Exception("模板含未知变量："+m.Groups[1].Value);}
     public static Template Recommended(string kind) {
       string title,content;
       switch(kind) {
@@ -92,7 +93,7 @@ namespace CodexNotice {
       if(Version!=1 || !new[]{"all","selected"}.Contains(Scope) || !new[]{"light","dark","system"}.Contains(Theme) || Projects==null || Threads==null || Templates==null || Projects.Count>500 || Threads.Count>500) throw new Exception("设置结构无法识别，已停止通知，请修复本地配置");
       foreach(string p in Projects) if(!Path.IsPathRooted(p)) throw new Exception("项目需要绝对路径");
       foreach(string t in Threads) if(!Regex.IsMatch(t??"",@"^[\w-]{1,120}$")) throw new Exception("会话编号格式无效");
-      foreach(string k in Kinds) { if(!Templates.ContainsKey(k)) Templates[k]=Template.Recommended(k); var t=Templates[k]; if(t==null || !new[]{"text","markdown"}.Contains(t.Type) || t.Body==null || t.Body.Length>12000) throw new Exception("模板无效，只支持文本和企微 Markdown"); foreach(Match m in Regex.Matches(t.Body,@"\{([^{}]+)\}")) if(!new[]{"event","project","summary","session","turn","time","action"}.Contains(m.Groups[1].Value)) throw new Exception("模板含未知变量："+m.Groups[1].Value); }
+      foreach(string k in Kinds) { if(!Templates.ContainsKey(k)) Templates[k]=Template.Recommended(k);if(Templates[k]==null)throw new Exception("模板无效");Templates[k].Validate(); }
     }
     public void Save() { Validate();TemplateRevision=1;Files.Atomic(Files.At("settings.json"),Json.Write(this));TemplatesUpgraded=false; }
     [ScriptIgnore] public string Url { get { return Files.Unprotect(Webhook); } }
@@ -247,8 +248,9 @@ namespace CodexNotice {
       }
       Queue(e);
     }
-    public string Render(Event e) {
-      var t=Config.Templates[e.Kind];string action=e.Kind=="needs_input"?"请回到原 Codex 会话回答。":e.Kind=="approval"?"请回到原 Codex 审批窗口核对并处理。":e.Kind=="test"?"这是发送器测试，不代表自动事件接入已验证。":"请到原 Codex 会话查看详情。";
+    public string Render(Event e) {return Render(Config.Templates[e.Kind],e);}
+    public static string Render(Template t,Event e) {
+      string action=e.Kind=="needs_input"?"请回到原 Codex 会话回答。":e.Kind=="approval"?"请回到原 Codex 审批窗口核对并处理。":e.Kind=="test"?"这是发送器测试，不代表自动事件接入已验证。":"请到原 Codex 会话查看详情。";
       var values=new Dictionary<string,string>{{"event",Safe.Label(e.Kind)},{"project",Safe.Brief(e.Project,80)},{"summary",Safe.Brief(e.Summary,180)},{"session",e.Session},{"turn",e.Turn},{"time",new DateTimeOffset(DateTime.Parse(e.At).ToLocalTime()).ToString("yyyy-MM-dd HH:mm:ss zzz")},{"action",action}};
       foreach(string key in values.Keys.ToArray()){values[key]=Safe.Brief(values[key],600);if(t.Type=="markdown")values[key]=Safe.MarkdownValue(values[key]);}
       Func<string> compose=()=>Regex.Replace(t.Body,@"\{([^{}]+)\}",m=>values.ContainsKey(m.Groups[1].Value)?values[m.Groups[1].Value]:"");

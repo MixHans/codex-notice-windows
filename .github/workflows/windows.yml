@@ -23,6 +23,9 @@ jobs:
             release/package-tests.json
             release/dashboard.png
             release/application-icons.png
+            release/settings-scope.png
+            release/settings-template.png
+            release/settings-template-dark.png
             release/app.ico
             release/icon-*.png
             release/icons-preview.png

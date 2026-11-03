@@ -25,7 +25,7 @@ interface IShellLinkW {
 static class Setup {
   static string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"AppData","Local","Programs","CodexNotice");
   static string Shortcut=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"Codex 消息通知.lnk");
-  const string IconName="CodexNotice-1.0.3.ico";
+  const string IconName="CodexNotice-1.0.4.ico";
   const string Key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\CodexNotice";
   [STAThread]static void Main(string[] args){Application.EnableVisualStyles();bool quiet=Array.IndexOf(args,"/quiet")>=0,remove=Array.IndexOf(args,"/uninstall")>=0;
     #if UNINSTALLER
@@ -44,7 +44,7 @@ static class Setup {
       Link(Shortcut);Link(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"Codex 消息通知.lnk"));
       string pinned=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),@"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
       if(Directory.Exists(pinned))foreach(string path in Directory.GetFiles(pinned,"*.lnk"))UpdatePinnedIcon(path);
-      using(var key=Registry.CurrentUser.CreateSubKey(Key)){key.SetValue("DisplayName","Codex 消息通知");key.SetValue("DisplayVersion","1.0.3");key.SetValue("Publisher","xmy953538104");key.SetValue("DisplayIcon",Path.Combine(Root,IconName)+",0");key.SetValue("InstallLocation",Root);key.SetValue("UninstallString","\""+Path.Combine(Root,"Uninstall.exe")+"\" /uninstall");key.SetValue("NoModify",1);key.SetValue("NoRepair",1);}
+      using(var key=Registry.CurrentUser.CreateSubKey(Key)){key.SetValue("DisplayName","Codex 消息通知");key.SetValue("DisplayVersion","1.0.4");key.SetValue("Publisher","xmy953538104");key.SetValue("DisplayIcon",Path.Combine(Root,IconName)+",0");key.SetValue("InstallLocation",Root);key.SetValue("UninstallString","\""+Path.Combine(Root,"Uninstall.exe")+"\" /uninstall");key.SetValue("NoModify",1);key.SetValue("NoRepair",1);}
       foreach(string name in new[]{"CodexNotice.exe","Uninstall.exe",IconName})RefreshIcon(Path.Combine(Root,name));
     }finally{if(Directory.Exists(stage))Directory.Delete(stage,true);}
   }
