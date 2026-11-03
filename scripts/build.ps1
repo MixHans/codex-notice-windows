@@ -11,8 +11,9 @@ try {
   if($LASTEXITCODE -ne 0){throw 'Application build failed'}
   Copy-Item -LiteralPath 'src\App.config' -Destination 'release\CodexNotice.exe.config'
   if($Test){
-    & $compiler /nologo /target:exe /platform:x64 /optimize+ /utf8output /codepage:65001 /main:Tests /out:release\Tests.exe @references @sources tests\Tests.cs tests\WindowsTests.cs
+    & $compiler /nologo /target:exe /platform:x64 /optimize+ /utf8output /codepage:65001 /win32manifest:src\App.manifest /main:Tests /out:release\Tests.exe @references @sources tests\Tests.cs tests\WindowsTests.cs
     if($LASTEXITCODE -ne 0){throw 'Test build failed'}
+    Copy-Item -LiteralPath 'src\App.config' -Destination 'release\Tests.exe.config'
     & .\release\Tests.exe (Join-Path $taskRoot 'release\dashboard.png') | Tee-Object -FilePath 'release\tests.json'
     if($LASTEXITCODE -ne 0){throw 'Tests failed'}
   }

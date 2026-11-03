@@ -30,7 +30,8 @@ namespace CodexNotice {
     public static TextBox Input(bool multi=false){return new TextBox {Multiline=multi,Dock=DockStyle.Top,Height=multi?110:30,ScrollBars=multi?ScrollBars.Vertical:ScrollBars.None,Margin=new Padding(0,5,0,10)};}
     public static Panel Page(TabControl tabs,string title){var tab=new TabPage(title){Padding=new Padding(16),AutoScroll=true};tabs.TabPages.Add(tab);return tab;}
     public static FlowLayoutPanel Stack(Control parent){var p=new FlowLayoutPanel {Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};parent.Controls.Add(p);return p;}
-    public static void Fit(Form f,Rectangle? target=null){if(f.WindowState!=FormWindowState.Normal)return;Rectangle fit=WindowAccess.Clamp(f.Bounds,target??Screen.FromRectangle(f.Bounds).WorkingArea);f.MaximumSize=Size.Empty;f.MinimumSize=new Size(Math.Min(f.MinimumSize.Width,fit.Width),Math.Min(f.MinimumSize.Height,fit.Height));f.Bounds=fit;}
+    // Moving first lets WM_DPICHANGED resize the window before the final work-area clamp.
+    public static void Fit(Form f,Rectangle? target=null){if(f.WindowState!=FormWindowState.Normal)return;Rectangle area=target??Screen.FromRectangle(f.Bounds).WorkingArea;Rectangle fit=WindowAccess.Clamp(f.Bounds,area);if(f.Location!=fit.Location)f.Location=fit.Location;fit=WindowAccess.Clamp(f.Bounds,area);f.MaximumSize=Size.Empty;f.MinimumSize=new Size(Math.Min(f.MinimumSize.Width,fit.Width),Math.Min(f.MinimumSize.Height,fit.Height));f.Bounds=fit;}
     public static void Error(Exception e){Log.Write("warn","ui_operation_failed");MessageBox.Show(e.Message,"操作未完成",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
   }
   public sealed class MainWindow : NoticeForm {
