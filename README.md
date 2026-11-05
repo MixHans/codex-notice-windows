@@ -1,20 +1,34 @@
 # Codex 消息通知
 
-作者 **xmy953538104** · 版本 **1.0.4** · Windows x64 / .NET Framework 4.8。
+作者 **xmy953538104** · 版本 **1.0.5** · Windows x64 / .NET Framework 4.8。
 
-独立重写的单向企业微信群 Webhook 通知器。原生 C# 托盘窗口，不携带 Node、浏览器、Bot SDK 或 Codex 引擎。不接收企微消息，不管理任务，不替代或操作 Codex 的原生问题和审批窗口。
+支持 Codex 和 DeepSeek Harness 的单向企业微信群 Webhook 通知器。原生 C# 托盘窗口，不携带 Node、浏览器、Bot SDK 或 AI 引擎。DeepSeek 接入插件直接运行于其已有进程内。不接收企微消息，不管理任务，不替代原生问题和审批窗口。
 
 ## 使用
 
-1. 运行 `release/CodexNotice-Setup-1.0.4-x64.exe`。安装至 `%LOCALAPPDATA%\Programs\CodexNotice`，桌面及开始菜单入口名为 **Codex 消息通知**。
+1. 运行 `release/CodexNotice-Setup-1.0.5-x64.exe`。安装至 `%LOCALAPPDATA%\Programs\CodexNotice`，桌面及开始菜单入口名为 **Codex 消息通知**。
 2. 打开 **设置 → 连接与外观**，仅在本机粘贴企微群机器人的完整 Webhook，保存。空地址允许保存，暂不发送。不需要 Bot ID、Secret 或重新登录 Codex。
 3. 点主界面 **测试推送**。群里应显示“测试通知”；历史中 `delivered` 代表 HTTP 和企微 `errcode=0`，不保证手机通知栏弹出。手机提醒还取决于企微、系统及群的通知设置。
-4. **设置 → Codex 接入 → 启用 / 修复接入**。备份并合并 Hooks，只替换旧 CodexWeCom 助手拥有的五项和旧问题桥规则。其他 Hooks、项目说明、config.toml、认证、沙箱和审批策略保留。
+4. **设置 → AI 接入 → 启用 / 修复接入**。备份并合并 Codex Hooks，只替换旧 CodexWeCom 助手拥有的五项和旧问题桥规则。其他 Hooks、项目说明、config.toml、认证、沙箱和审批策略保留。
 5. 点 **审查 Hooks**，在实际打开的 Codex CLI 输入 `/hooks`，亲自审查 `[CodexNotice passive notifications]` 五项；本工具不写入信任状态。关闭审查 CLI，点 **重新检测**。
 6. 在原生 Codex 中进行真实任务，确认主界面“最近真实事件”更新。首次加载可能需新开/恢复原聊天，已有运行中的桌面会话是否即时加载，以收到事件为准；不要中止正在进行的任务来强行验证。
 7. 日常关闭主窗口仅收起至托盘，双击托盘恢复。可开启开机自启。无需额外终端。退出、关机、睡眠期间不能实时发送。
 
 1.0.3 修复多屏与虚拟桌面：双击托盘、桌面/开始菜单快捷方式，或从托盘点“设置”，会把已有主窗口及正在打开的设置/日志/文件选择对话框带到**当前虚拟桌面、鼠标所在屏幕**，优先激活等待操作的弹窗，不重建设置、不丢未保存内容。显示器断开时重新约束可见窗口；最小化窗口保留还原尺寸，恢复时再校正。不会移动其他应用或创建、切换、删除用户的虚拟桌面。恢复调用失败会记录 `window_desktop_*` 日志；仍可在 Windows 任务视图手动移动。
+
+## DeepSeek Harness 结束通知
+
+在 **设置 → AI 接入 → 启用 / 修复 DeepSeek 接入** 安装观察插件，复用现有企微地址、队列、历史、重试和限频。只备份并追加当前 `DSH_HOME`（未设置时为 `%USERPROFILE%\.dsh`）下 `profiles\desktop\cordis.patch.yml` 的标记块；已有插件、`!!js` 表达式、模型配置和认证均保留。桌面 profile 启用官方 HMR 时会热加载，主界面显示插件心跳；如果没有心跳，在其当前任务结束后重开 DeepSeek 一次。不会替你结束正在执行的任务。
+
+此版只同步 DeepSeek **主线轮次结束**，正常结束、明确错误、取消/中断、阻塞和输出限制都使用“本轮执行结束”模板，摘要分别注明原因。来源和项目带 `DeepSeek Harness`，处理提示指向原 Harness 聊天；会话编号的 `dsh-` 是通知器区分来源的前缀。不会宣称整体项目成功，也不转发原始错误、命令、代码或对话。没有增加 DeepSeek 问题/审批提醒。
+
+**连接与外观**中的 DeepSeek 开关默认开启，只有安装插件后才会收到事件；独立推送全部可确认的主线结束，不受 Codex 所选聊天范围限制，也不改动其范围。总“启用通知”和托盘暂停对两者共同生效。主线以公开 `agents.roots()` 的实时所有权确认；用户恢复的分支聊天仍可作为主线，子代理结束不发。重播历史不补发、同一轮去重；未知结束原因拒绝生成通知，并在插件状态中显示兼容问题。
+
+插件异步写本地队列，事件监听立即返回，不访问网络、不调用模型、不改变输入或审批结果。状态文件 `deepseek-status.json` 有 30 秒心跳；接口不兼容、心跳过期或本地捕获错误会显示异常。首次实机核对版本为 `0.2.1-rc.2`，实现没有绑定这个版本、改动其安装文件或要求降级；升级后以接口检查和实际事件为准。断电、强制结束进程、通知助手停用和本地磁盘错误仍可能无法实时通知。
+
+停用只需取消 DeepSeek 开关；移除配置用“仅停用 DeepSeek 接入”，或 `CodexNotice.exe --uninstall-deepseek`。安装命令为 `--install-deepseek`。卸载助手也会移除仅属于本工具的 DeepSeek 标记块。助手升级后只更新已安装的本工具插件条目，其他 profile 内容保留；无须每个任务执行通知命令。
+
+事件依据：[官方扩展说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cookbook/extension-cookbook.md)、随当前程序附带的 `dsh-session`、`dsh-agent`、`dsh-agent-loop` 和 `dsh-hmr` 实现；其中 `session/event` 的 `turn/end` 已在隔离的真实 SessionStore 上验证，静态检查不等同于真实模型任务送达验收。
 
 ## 直接选择范围、修改样式
 

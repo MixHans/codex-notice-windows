@@ -25,7 +25,7 @@ interface IShellLinkW {
 static class Setup {
   static string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"AppData","Local","Programs","CodexNotice");
   static string Shortcut=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"Codex 消息通知.lnk");
-  const string IconName="CodexNotice-1.0.4.ico";
+  const string IconName="CodexNotice-1.0.5.ico";
   const string Key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\CodexNotice";
   [STAThread]static void Main(string[] args){Application.EnableVisualStyles();bool quiet=Array.IndexOf(args,"/quiet")>=0,remove=Array.IndexOf(args,"/uninstall")>=0;
     #if UNINSTALLER
@@ -44,7 +44,7 @@ static class Setup {
       Link(Shortcut);Link(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"Codex 消息通知.lnk"));
       string pinned=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),@"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
       if(Directory.Exists(pinned))foreach(string path in Directory.GetFiles(pinned,"*.lnk"))UpdatePinnedIcon(path);
-      using(var key=Registry.CurrentUser.CreateSubKey(Key)){key.SetValue("DisplayName","Codex 消息通知");key.SetValue("DisplayVersion","1.0.4");key.SetValue("Publisher","xmy953538104");key.SetValue("DisplayIcon",Path.Combine(Root,IconName)+",0");key.SetValue("InstallLocation",Root);key.SetValue("UninstallString","\""+Path.Combine(Root,"Uninstall.exe")+"\" /uninstall");key.SetValue("NoModify",1);key.SetValue("NoRepair",1);}
+      using(var key=Registry.CurrentUser.CreateSubKey(Key)){key.SetValue("DisplayName","Codex 消息通知");key.SetValue("DisplayVersion","1.0.5");key.SetValue("Publisher","xmy953538104");key.SetValue("DisplayIcon",Path.Combine(Root,IconName)+",0");key.SetValue("InstallLocation",Root);key.SetValue("UninstallString","\""+Path.Combine(Root,"Uninstall.exe")+"\" /uninstall");key.SetValue("NoModify",1);key.SetValue("NoRepair",1);}
       foreach(string name in new[]{"CodexNotice.exe","Uninstall.exe",IconName})RefreshIcon(Path.Combine(Root,name));
     }finally{if(Directory.Exists(stage))Directory.Delete(stage,true);}
   }
@@ -52,10 +52,10 @@ static class Setup {
   static void UpdatePinnedIcon(string path){object shortcut=null;try{shortcut=Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));((IPersistFile)shortcut).Load(path,0);var link=(IShellLinkW)shortcut;var target=new StringBuilder(32768);link.GetPath(target,target.Capacity,IntPtr.Zero,0);if(!String.Equals(target.ToString(),Path.Combine(Root,"CodexNotice.exe"),StringComparison.OrdinalIgnoreCase))return;link.SetIconLocation(Path.Combine(Root,IconName),0);((IPersistFile)shortcut).Save(path,true);RefreshIcon(path);}catch(COMException){}catch(IOException){}catch(UnauthorizedAccessException){}finally{if(shortcut!=null)Marshal.FinalReleaseComObject(shortcut);}}
   static void RefreshIcon(string path){SHChangeNotify(0x2000,0x2005,path,IntPtr.Zero);}
   [DllImport("shell32.dll",CharSet=CharSet.Unicode)]static extern void SHChangeNotify(int change,uint flags,string path,IntPtr other);
-  static void Uninstall(){string app=Path.Combine(Root,"CodexNotice.exe");if(File.Exists(app)){using(var p=Process.Start(new ProcessStartInfo(app,"--uninstall-hooks"){UseShellExecute=false,CreateNoWindow=true})){if(!p.WaitForExit(8000)||p.ExitCode!=0)throw new Exception("无法安全移除 Hooks，未删除程序，请在设置中先停用接入。");}}
+  static void Uninstall(){string app=Path.Combine(Root,"CodexNotice.exe");if(File.Exists(app)){foreach(string command in new[]{"--uninstall-hooks","--uninstall-deepseek"})using(var p=Process.Start(new ProcessStartInfo(app,command){UseShellExecute=false,CreateNoWindow=true})){if(!p.WaitForExit(8000)||p.ExitCode!=0)throw new Exception("无法安全移除接入，未删除程序，请在设置中先停用接入。");}}
     foreach(string name in new[]{Shortcut,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"Codex 消息通知.lnk")})if(File.Exists(name))File.Delete(name);
     using(var run=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true))if(run!=null)run.DeleteValue("CodexNotice",false);Registry.CurrentUser.DeleteSubKeyTree(Key,false);
-    foreach(string name in new[]{"CodexNotice.exe","CodexNotice.exe.config","README.md","README-中文.md",IconName}){string path=Path.Combine(Root,name);if(File.Exists(path))File.Delete(path);}
+    foreach(string name in new[]{"CodexNotice.exe","CodexNotice.exe.config","README.md","README-中文.md",IconName,"DeepSeekNotice-1.0.5.mjs"}){string path=Path.Combine(Root,name);if(File.Exists(path))File.Delete(path);}
     // The running 12 KB uninstaller is kept; no delayed shell deletion touches other directories.
   }
 }

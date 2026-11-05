@@ -72,7 +72,7 @@ namespace CodexNotice {
   public sealed class Config {
     public int Version=1,TemplateRevision=0;
     [ScriptIgnore] public bool TemplatesUpgraded;
-    public bool Enabled=true,Startup=false,Debug=false;
+    public bool Enabled=true,Startup=false,Debug=false,DeepSeekEnabled=true;
     public string Webhook="",Theme="system",Scope="all",CodexPath="";
     public List<string> Projects=new List<string>(),Threads=new List<string>();
     public Dictionary<string,Template> Templates=new Dictionary<string,Template>();
@@ -123,6 +123,7 @@ namespace CodexNotice {
     public static string Label(string kind) { switch(kind) { case "progress":return "任务开始 / 继续";case "needs_input":return "需要回答";case "approval":return "需要审批";case "ended":return "本轮执行结束";case "interrupted":return "任务已中断";case "paused":return "任务明确暂停";case "failed":return "任务明确失败";default:return "测试通知"; } }
   }
   public sealed class Event {
+    public string Provider="codex";
     public string Id="",Kind="",Session="",Turn="",Request="",Project="",Cwd="",Summary="",At="",Source="";
     public long Order;
     public bool Resolved;
@@ -221,11 +222,13 @@ namespace CodexNotice {
     }
     public void ResetDay(DateTime localNow) { string day=localNow.ToString("yyyy-MM-dd");if(State.Day!=day){State.Day=day;State.Today=0;} }
     public bool Allowed(Event e) {
+      if(e.Provider=="deepseek")return Config.DeepSeekEnabled;
       var chat=State.Chats.FirstOrDefault(c=>c.Id==e.Session);if(chat!=null && chat.Kind=="secondary")return false;
       return Config.Scope=="all" || Config.Threads.Contains(e.Session) || Config.Projects.Any(p=>Within(e.Cwd,p));
     }
     public static bool Within(string path,string root) { try {string p=Path.GetFullPath(path).TrimEnd('\\','/'),r=Path.GetFullPath(root).TrimEnd('\\','/');return p.Equals(r,StringComparison.OrdinalIgnoreCase)||p.StartsWith(r+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);}catch{return false;} }
     public void Remember(Event e) {
+      if(e.Provider=="deepseek")return;
       if(State.Chats.Any(c=>c.Id==e.Session))return;
       State.Chats.Insert(0,new Chat {Id=e.Session,Title=e.Project,Cwd=e.Cwd});if(State.Chats.Count>500)State.Chats.RemoveRange(500,State.Chats.Count-500);
     }
@@ -251,6 +254,7 @@ namespace CodexNotice {
     public string Render(Event e) {return Render(Config.Templates[e.Kind],e);}
     public static string Render(Template t,Event e) {
       string action=e.Kind=="needs_input"?"请回到原 Codex 会话回答。":e.Kind=="approval"?"请回到原 Codex 审批窗口核对并处理。":e.Kind=="test"?"这是发送器测试，不代表自动事件接入已验证。":"请到原 Codex 会话查看详情。";
+      if(e.Provider=="deepseek")action="请到原 DeepSeek Harness 聊天查看本轮结果。";
       var values=new Dictionary<string,string>{{"event",Safe.Label(e.Kind)},{"project",Safe.Brief(e.Project,80)},{"summary",Safe.Brief(e.Summary,180)},{"session",e.Session},{"turn",e.Turn},{"time",new DateTimeOffset(DateTime.Parse(e.At).ToLocalTime()).ToString("yyyy-MM-dd HH:mm:ss zzz")},{"action",action}};
       foreach(string key in values.Keys.ToArray()){values[key]=Safe.Brief(values[key],600);if(t.Type=="markdown")values[key]=Safe.MarkdownValue(values[key]);}
       Func<string> compose=()=>Regex.Replace(t.Body,@"\{([^{}]+)\}",m=>values.ContainsKey(m.Groups[1].Value)?values[m.Groups[1].Value]:"");
@@ -266,7 +270,7 @@ namespace CodexNotice {
     public void Save() {Files.Atomic(Files.At("state.json"),Json.Write(State));}
     public void Drain() {
       var events=new List<KeyValuePair<string,Event>>();
-      foreach(string path in Directory.GetFiles(Files.At("queue"),"*.json").Take(500))try {if(new FileInfo(path).Length>16000)throw new Exception("oversize");var e=Json.Read<Event>(File.ReadAllText(path));if(e==null || !new[]{"catalog","progress","needs_input","resolved","approval","ended","interrupted","paused"}.Contains(e.Kind))throw new Exception("shape");events.Add(new KeyValuePair<string,Event>(path,e));}catch{Log.Write("warn","queue_parse_failed");File.Delete(path);}
+      foreach(string path in Directory.GetFiles(Files.At("queue"),"*.json").Take(500))try {if(new FileInfo(path).Length>16000)throw new Exception("oversize");var e=Json.Read<Event>(File.ReadAllText(path));if(e==null || !new[]{"codex","deepseek"}.Contains(e.Provider) || (e.Provider=="deepseek"&&e.Kind!="ended") || !new[]{"catalog","progress","needs_input","resolved","approval","ended","interrupted","paused"}.Contains(e.Kind))throw new Exception("shape");events.Add(new KeyValuePair<string,Event>(path,e));}catch{Log.Write("warn","queue_parse_failed");File.Delete(path);}
       foreach(var pair in events.OrderBy(p=>p.Value.Order)) {Ingest(pair.Value);Save();File.Delete(pair.Key);}
     }
     public async Task Tick() {

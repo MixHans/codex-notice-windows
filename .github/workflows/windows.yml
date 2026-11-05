@@ -21,6 +21,7 @@ jobs:
             release/SHA256SUMS.txt
             release/tests.json
             release/package-tests.json
+            release/deepseek-tests.txt
             release/dashboard.png
             release/application-icons.png
             release/settings-scope.png
