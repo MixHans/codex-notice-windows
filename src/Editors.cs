@@ -11,42 +11,53 @@ using System.Windows.Forms;
 
 namespace CodexNotice {
   public sealed class ScopeEditor : UserControl {
+    sealed class ScopeList : ListView {
+      public bool CreatingNativeHandle;
+      // Handle creation replays checkbox states; those notifications are not user edits.
+      protected override void CreateHandle(){CreatingNativeHandle=true;try{base.CreateHandle();}finally{CreatingNativeHandle=false;}}
+    }
     readonly Config draft;readonly Func<Task<Discovery>> discover;
-    readonly HashSet<string> projectIds,threadIds;
-    List<Chat> catalog=new List<Chat>();bool loading,busy;
-    readonly RadioButton all=new RadioButton {Text="全部聊天",AutoSize=true},selected=new RadioButton {Text="仅勾选的项目或聊天（任一匹配）",AutoSize=true};
+    readonly HashSet<string> projectIds,threadIds,excludedIds;
+    List<Chat> catalog=new List<Chat>();bool loading,busy,syncPending;
+    readonly RadioButton all=new RadioButton {Name="ScopeAll",Text="全部聊天（已取消的除外）",AutoSize=true},selected=new RadioButton {Name="ScopeSelected",Text="仅勾选的项目或聊天",AutoSize=true};
     readonly TextBox search=new TextBox {Name="ScopeSearch",Dock=DockStyle.Fill};
     readonly CheckBox chosen=new CheckBox {Text="只看已勾选",AutoSize=true};
-    const string ScopeNote="只收主线请仅勾具体聊天；项目选择包含其子目录。";
+    const string ScopeNote="取消聊天优先于项目包含；重新勾选可恢复。修改后请点“保存设置”生效。";
     readonly Label count=Ui.Label(""),status=Ui.Label("刷新可读取最近 500 个聊天；已选旧聊天保留。\n"+ScopeNote);
     readonly TextBox detail=new TextBox {Name="ScopeDetails",Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,BorderStyle=BorderStyle.None,ScrollBars=ScrollBars.Vertical,Text="点选一行可查看和复制完整名称、目录和编号。"};readonly RowStyle detailRow=new RowStyle(SizeType.Absolute,32);
-    readonly ListView chats=List("ScopeChats"),projects=List("ScopeProjects");readonly Button refresh;
-    static ListView List(string name){return new ListView {Name=name,Dock=DockStyle.Fill,View=View.Details,CheckBoxes=true,FullRowSelect=true,HideSelection=false,MultiSelect=false,ShowItemToolTips=true};}
+    readonly ScopeList chats=List("ScopeChats"),projects=List("ScopeProjects");readonly Button refresh;
+    static ScopeList List(string name){return new ScopeList {Name=name,Dock=DockStyle.Fill,View=View.Details,CheckBoxes=true,FullRowSelect=true,HideSelection=false,MultiSelect=false,ShowItemToolTips=true};}
     public ScopeEditor(Config draft,IEnumerable<Chat> initial,Func<Task<Discovery>> discover){
-      this.draft=draft;this.discover=discover;Dock=DockStyle.Fill;projectIds=new HashSet<string>(draft.Projects,StringComparer.OrdinalIgnoreCase);threadIds=new HashSet<string>(draft.Threads,StringComparer.Ordinal);
+      this.draft=draft;this.discover=discover;Dock=DockStyle.Fill;projectIds=new HashSet<string>(draft.Projects,StringComparer.OrdinalIgnoreCase);threadIds=new HashSet<string>(draft.Threads,StringComparer.Ordinal);excludedIds=new HashSet<string>(draft.ExcludedThreads,StringComparer.Ordinal);
       var layout=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=1,RowCount=5};layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,42));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(detailRow);layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));Controls.Add(layout);
       var modes=new FlowLayoutPanel {Dock=DockStyle.Fill,AutoSize=true};modes.Controls.Add(all);modes.Controls.Add(selected);modes.Controls.Add(count);layout.Controls.Add(modes,0,0);all.Checked=draft.Scope=="all";selected.Checked=!all.Checked;
       var tools=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=4,RowCount=1};tools.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));tools.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));tools.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));tools.Controls.Add(Ui.Label("搜索"),0,0);tools.Controls.Add(search,1,0);tools.Controls.Add(chosen,2,0);refresh=Ui.Button("刷新聊天",async(s,e)=>await RefreshAsync());refresh.Name="RefreshChats";tools.Controls.Add(refresh,3,0);layout.Controls.Add(tools,0,1);
       var tabs=new TabControl {Dock=DockStyle.Fill};layout.Controls.Add(tabs,0,2);BuildList(tabs,"聊天",chats,false);BuildList(tabs,"项目 / 文件夹",projects,true);layout.Controls.Add(detail,0,3);layout.Controls.Add(status,0,4);status.MaximumSize=new Size(1100,0);
       chats.Columns.Add("聊天名称");chats.Columns.Add("项目 / 文件夹");chats.Columns.Add("编号");projects.Columns.Add("项目 / 文件夹");projects.Columns.Add("完整目录");
-      search.TextChanged+=(s,e)=>Rebuild();chosen.CheckedChanged+=(s,e)=>Rebuild();chats.ItemChecked+=(s,e)=>Checked(chats,e.Item,threadIds);projects.ItemChecked+=(s,e)=>Checked(projects,e.Item,projectIds);
+      all.CheckedChanged+=(s,e)=>{if(!loading){SyncChecks();RulesStatus();}};
+      search.TextChanged+=(s,e)=>Rebuild();chosen.CheckedChanged+=(s,e)=>Rebuild();chats.ItemCheck+=(s,e)=>Checked(chats,e,threadIds);projects.ItemCheck+=(s,e)=>Checked(projects,e,projectIds);
       chats.SelectedIndexChanged+=(s,e)=>Details(chats);projects.SelectedIndexChanged+=(s,e)=>Details(projects);chats.Resize+=(s,e)=>Columns(chats);projects.Resize+=(s,e)=>Columns(projects);Merge(initial);Rebuild();
     }
     void BuildList(TabControl tabs,string title,ListView list,bool project){var page=new TabPage(title);tabs.TabPages.Add(page);page.Controls.Add(list);var buttons=new FlowLayoutPanel {Dock=DockStyle.Bottom,Height=40};buttons.Controls.Add(Ui.Button("勾选当前列表",(s,e)=>{foreach(ListViewItem item in list.Items)item.Checked=true;}));buttons.Controls.Add(Ui.Button("取消当前列表勾选",(s,e)=>{foreach(ListViewItem item in list.Items)item.Checked=false;}));if(project)buttons.Controls.Add(Ui.Button("添加项目目录",(s,e)=>{using(var picker=new FolderBrowserDialog())if(picker.ShowDialog(FindForm())==DialogResult.OK){projectIds.Add(picker.SelectedPath);selected.Checked=true;Rebuild();}}));page.Controls.Add(buttons);}
-    void Checked(ListView list,ListViewItem item,HashSet<string> set){if(loading)return;string id=Key(item);if(item.Checked&&!set.Contains(id)&&set.Count>=500){loading=true;try{item.Checked=false;}finally{loading=false;}status.Text="每类最多勾选 500 项，请先取消旧选择；需要全收可选“全部聊天”。\n"+ScopeNote;return;}if(item.Checked){set.Add(id);selected.Checked=true;}else set.Remove(id);Counts();}
+    void Checked(ScopeList list,ItemCheckEventArgs change,HashSet<string> set){if(loading||list.CreatingNativeHandle||change.NewValue==change.CurrentValue)return;string id=Key(list.Items[change.Index]);bool value=change.NewValue==CheckState.Checked;if((value&&!set.Contains(id)&&set.Count>=500)||(!value&&list==chats&&!excludedIds.Contains(id)&&excludedIds.Count>=2000)){change.NewValue=change.CurrentValue;status.Text="选择数量达到上限，请先整理旧选择。\n"+ScopeNote;return;}if(value){set.Add(id);if(list==chats)excludedIds.Remove(id);}else{set.Remove(id);if(list==chats)excludedIds.Add(id);}loading=true;try{selected.Checked=true;}finally{loading=false;}Counts();RulesStatus();ScheduleChecks();}
+    // Native ListView is still committing ItemCheck; update other rows after that notification returns.
+    void ScheduleChecks(){if(syncPending||!IsHandleCreated)return;syncPending=true;BeginInvoke((Action)(()=>{syncPending=false;if(!IsDisposed)SyncChecks();}));}
+    bool Selected(Chat chat){return !excludedIds.Contains(chat.Id)&&(all.Checked||threadIds.Contains(chat.Id)||projectIds.Any(path=>Engine.Within(chat.Cwd,path)));}
+    void SyncChecks(){loading=true;try{foreach(ListViewItem item in chats.Items)item.Checked=Selected((Chat)item.Tag);}finally{loading=false;}Counts();}
+    void RulesStatus(){status.Text=(all.Checked?"当前推送全部聊天；取消任一聊天将切换到仅勾选范围。":"范围已改为仅勾选的项目或聊天；保存后取消该聊天的待发消息。")+"\n"+ScopeNote;}
     static string Key(ListViewItem item){var chat=item.Tag as Chat;return chat==null?(string)item.Tag:chat.Id;}
     void Merge(IEnumerable<Chat> fresh){catalog=fresh.Concat(catalog).Where(c=>c!=null&&!String.IsNullOrEmpty(c.Id)).GroupBy(c=>c.Id).Select(g=>g.First()).Take(1000).ToList();}
     bool Match(string value){return (value??"").IndexOf(search.Text.Trim(),StringComparison.OrdinalIgnoreCase)>=0;}
-    void Rebuild(){if(IsDisposed)return;loading=true;try{chats.BeginUpdate();projects.BeginUpdate();chats.Items.Clear();projects.Items.Clear();var known=new HashSet<string>(catalog.Select(c=>c.Id));var rows=catalog.Where(c=>c.Kind!="secondary").Concat(threadIds.Where(id=>!known.Contains(id)).Select(id=>new Chat {Id=id,Title="未在最近列表中找到（保留选择）"}));
-        foreach(var chat in rows.Where(c=>(!chosen.Checked||threadIds.Contains(c.Id))&&Match(c.Title+" "+c.Cwd+" "+c.Id)).OrderByDescending(c=>threadIds.Contains(c.Id)).ThenBy(c=>c.Title)){var item=new ListViewItem(String.IsNullOrEmpty(chat.Title)?"未命名聊天":chat.Title){Tag=chat,Checked=threadIds.Contains(chat.Id),ToolTipText=chat.Title+"\n"+chat.Cwd+"\n"+chat.Id};item.SubItems.Add(Folder(chat.Cwd));item.SubItems.Add(chat.Id.Length>12?chat.Id.Substring(0,12)+"…":chat.Id);chats.Items.Add(item);}
+    void Rebuild(){if(IsDisposed)return;loading=true;try{chats.BeginUpdate();projects.BeginUpdate();chats.Items.Clear();projects.Items.Clear();var known=new HashSet<string>(catalog.Select(c=>c.Id));var rows=catalog.Where(c=>c.Kind!="secondary").Concat(threadIds.Concat(excludedIds).Distinct().Where(id=>!known.Contains(id)).Select(id=>new Chat {Id=id,Title=excludedIds.Contains(id)?"已取消的旧聊天（保留排除）":"未在最近列表中找到（保留选择）"}));
+        foreach(var chat in rows.Where(c=>(!chosen.Checked||Selected(c))&&Match(c.Title+" "+c.Cwd+" "+c.Id)).OrderByDescending(c=>Selected(c)).ThenBy(c=>c.Title)){var item=new ListViewItem(String.IsNullOrEmpty(chat.Title)?"未命名聊天":chat.Title){Tag=chat,Checked=Selected(chat),ToolTipText=chat.Title+"\n"+chat.Cwd+"\n"+chat.Id+(excludedIds.Contains(chat.Id)?"\n已取消通知，优先于项目包含":"")};item.SubItems.Add(Folder(chat.Cwd));item.SubItems.Add(chat.Id.Length>12?chat.Id.Substring(0,12)+"…":chat.Id);chats.Items.Add(item);}
         foreach(string path in projectIds.Concat(catalog.Select(c=>c.Cwd)).Where(p=>!String.IsNullOrEmpty(p)).Distinct(StringComparer.OrdinalIgnoreCase).Where(p=>(!chosen.Checked||projectIds.Contains(p))&&Match(p)).OrderByDescending(p=>projectIds.Contains(p)).ThenBy(p=>p)){var item=new ListViewItem(Folder(path)){Tag=path,Checked=projectIds.Contains(path),ToolTipText=path};item.SubItems.Add(path);projects.Items.Add(item);}
       }finally{chats.EndUpdate();projects.EndUpdate();loading=false;}Columns(chats);Columns(projects);Counts();}
     static string Folder(string path){if(String.IsNullOrEmpty(path))return "未提供目录";try{string name=Path.GetFileName(path.TrimEnd('\\','/'));return name==""?path:name;}catch(ArgumentException){return path;}}
-    void Counts(){count.Text="已勾选："+threadIds.Count+" 个聊天、"+projectIds.Count+" 个项目";}
+    void Counts(){count.Text=all.Checked?"当前：全部聊天 · 已排除 "+excludedIds.Count:"单独勾选 "+threadIds.Count+" · 项目 "+projectIds.Count+" · 排除 "+excludedIds.Count;}
     void Details(ListView list){if(list.SelectedItems.Count==0){detailRow.Height=32;detail.Text="点选一行可查看和复制完整名称、目录和编号。";return;}detailRow.Height=76;var item=list.SelectedItems[0];var chat=item.Tag as Chat;detail.Text=chat==null?(string)item.Tag:(String.IsNullOrEmpty(chat.Title)?"未命名聊天":chat.Title)+"\r\n目录："+(chat.Cwd==""?"未提供":chat.Cwd)+"\r\n编号："+chat.Id;}
     static void Columns(ListView list){if(list.Columns.Count==0)return;int width=Math.Max(100,list.ClientSize.Width-24);if(list.Columns.Count==3){list.Columns[0].Width=width*52/100;list.Columns[1].Width=width*31/100;list.Columns[2].Width=width-width*83/100;}else{list.Columns[0].Width=width*30/100;list.Columns[1].Width=width-width*30/100;}}
     public async Task RefreshAsync(){if(busy)return;busy=true;refresh.Enabled=false;status.Text="正在从本机 Codex 刷新聊天，勾选会保留…";try{var result=await discover();if(IsDisposed||Disposing)return;int added=result.Chats.Count(c=>!catalog.Any(old=>old.Id==c.Id));Merge(result.Chats);Rebuild();status.Text=result.Error==""?"已刷新 "+DateTime.Now.ToString("HH:mm:ss")+" · 新发现 "+added+" 个聊天；勾选已保留。":"刷新未完整完成，保留原列表和勾选。请检查 Codex 路径后重试。";status.Text+="\n"+ScopeNote;}catch{Log.Write("warn","scope_refresh_failed");if(!IsDisposed)status.Text="刷新失败，原列表和勾选已保留。可再次刷新或查看运行日志。";}finally{busy=false;if(!IsDisposed)refresh.Enabled=true;}}
-    public void Store(){draft.Scope=all.Checked?"all":"selected";draft.Threads=threadIds.ToList();draft.Projects=projectIds.ToList();}
+    public void Store(){draft.Scope=all.Checked?"all":"selected";draft.Threads=threadIds.ToList();draft.Projects=projectIds.ToList();draft.ExcludedThreads=excludedIds.ToList();}
   }
 
   public sealed class TemplateLayout {

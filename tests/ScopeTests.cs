@@ -1,0 +1,29 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using CodexNotice;
+
+sealed class DelayedTransport : ITransport {
+  public int Calls;public TaskCompletionSource<string> Response=new TaskCompletionSource<string>();
+  public Task<string> Post(string url,string payload){Calls++;return Response.Task;}
+}
+static class ScopeTests {
+  static Event E(string session){return new Event {Id=Guid.NewGuid().ToString("N"),Kind="ended",Session=session,Turn="turn",Cwd=@"C:\项目\子目录",Project="范围回归",Summary="仅模拟",At=DateTime.UtcNow.ToString("o")};}
+  static Config Config(){return new Config {Webhook=Files.Protect("https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=MOCK_ONLY_12345678")};}
+  static void Due(Engine engine){engine.State.Attempts.Clear();foreach(var delivery in engine.State.Outbox)delivery.Next=DateTime.UtcNow.AddSeconds(-1);}
+  public static void Run(Action<bool,string> check){string before=Files.Root;var folders=new List<string>();try{
+    Action fresh=()=>{Files.Root=Path.Combine(Path.GetTempPath(),"CodexNotice-测试-"+Guid.NewGuid().ToString("N"));folders.Add(Files.Root);Files.Prepare();};
+    fresh();var config=Config();config.Projects.Add(@"C:\项目");config.Threads.Add("muted");config.ExcludedThreads.Add("muted");var engine=new Engine(config,new Fake());check(!engine.Allowed(E("muted")),"explicit_uncheck_overrides_all_mode");config.Scope="selected";check(!engine.Allowed(E("muted"))&&engine.Allowed(E("keep")),"explicit_uncheck_overrides_project_and_explicit_include");config.ExcludedThreads.Remove("muted");check(engine.Allowed(E("muted")),"rechecking_restores_project_notification");
+    config.ExcludedThreads.Add("muted");config.Save();var saved=CodexNotice.Config.Load();check(saved.ExcludedThreads.SequenceEqual(config.ExcludedThreads),"uncheck_exclusions_survive_save_reload");var old=Json.Read<Config>("{\"Version\":1,\"Scope\":\"selected\",\"Threads\":[\"keep\"]}");old.Validate();check(old.ExcludedThreads.Count==0&&old.Threads.Single()=="keep","old_settings_load_without_migration_or_scope_expansion");
+    fresh();var fake=new Fake();engine=new Engine(Config(),fake);var remove=E("removed");var keep=E("keep");engine.Ingest(remove);engine.Ingest(keep);engine.Test();config=Config();config.Scope="selected";config.Threads.Add("keep");engine.ApplyConfig(config);check(engine.State.Outbox.Count==2&&engine.State.Outbox.All(d=>d.Event.Session!="removed"),"saving_scope_immediately_cancels_outdated_pending_messages");Due(engine);engine.Tick().GetAwaiter().GetResult();check(fake.Calls==1&&engine.State.History.Single().Session=="keep","sender_keeps_selected_chat_deliveries");Due(engine);engine.Tick().GetAwaiter().GetResult();check(fake.Calls==2&&engine.State.History[0].Kind=="test","explicit_test_still_sends_with_restricted_scope");
+    fresh();fake=new Fake();engine=new Engine(Config(),fake);engine.Ingest(E("removed"));engine.Config.Scope="selected";for(int i=0;i<18;i++)engine.State.Attempts.Add(DateTime.UtcNow);engine.Tick().GetAwaiter().GetResult();check(engine.State.Outbox.Count==0&&fake.Calls==0,"send_time_scope_check_runs_before_rate_limit");engine.Config.Scope="all";Due(engine);engine.Tick().GetAwaiter().GetResult();check(fake.Calls==0,"cancelled_pending_message_never_reappears_when_scope_expands");
+    fresh();fake=new Fake {Result="network_timeout"};engine=new Engine(Config(),fake);remove=E("removed");engine.Ingest(remove);Due(engine);engine.Tick().GetAwaiter().GetResult();engine.State.Outbox[0].Status="failed";engine.Config.ExcludedThreads.Add("removed");check(!engine.Retry(remove.Id)&&engine.State.Outbox.Count==0&&engine.State.History[0].Status=="cancelled"&&engine.State.History[0].Error=="scope_changed","revoked_failed_delivery_cannot_be_manually_retried");
+    fresh();fake=new Fake();engine=new Engine(Config(),fake);Capture.Save(E("removed"));engine.Config.Scope="selected";engine.Tick().GetAwaiter().GetResult();check(fake.Calls==0&&engine.State.Outbox.Count==0&&Directory.GetFiles(Files.At("queue"),"*.json").Length==0,"old_hook_spool_is_filtered_by_latest_selection");
+    fresh();engine=new Engine(Config(),new Fake());engine.Ingest(E("removed"));config=Config();config.Scope="selected";engine=new Engine(config,new Fake());check(engine.State.Outbox.Count==0,"restart_discards_outdated_saved_outbox");
+    fresh();var delayed=new DelayedTransport();engine=new Engine(Config(),delayed);engine.Ingest(E("removed"));Due(engine);var sending=engine.Tick();config=Config();config.Scope="selected";engine.ApplyConfig(config);check(engine.State.Outbox.Single().Status=="sending","already_started_http_request_is_not_falsely_reported_cancelled");delayed.Response.SetResult("network_timeout");sending.GetAwaiter().GetResult();check(engine.State.Outbox.Count==0&&engine.State.History.Single().Status=="cancelled"&&delayed.Calls==1,"revoked_inflight_failure_cannot_retry");
+    fresh();delayed=new DelayedTransport();engine=new Engine(Config(),delayed);engine.Ingest(E("removed"));Due(engine);sending=engine.Tick();config=Config();config.Scope="selected";engine.ApplyConfig(config);delayed.Response.SetResult("");sending.GetAwaiter().GetResult();check(engine.State.History.Single().Status=="delivered"&&engine.State.Today==1&&engine.State.Outbox.Count==0,"inflight_success_remains_truthfully_recorded_as_delivered");
+    fresh();fake=new Fake();engine=new Engine(Config(),fake);var deepseek=E("dsh-main");deepseek.Provider="deepseek";engine.Ingest(deepseek);engine.Config.DeepSeekEnabled=false;Due(engine);engine.Tick().GetAwaiter().GetResult();check(engine.State.Outbox.Count==0&&fake.Calls==0,"deepseek_toggle_also_revokes_queued_delivery");
+  }finally{Files.Root=before;foreach(string folder in folders)if(folder.StartsWith(Path.Combine(Path.GetTempPath(),"CodexNotice-测试-"),StringComparison.OrdinalIgnoreCase)&&Directory.Exists(folder))Directory.Delete(folder,true);}}
+}

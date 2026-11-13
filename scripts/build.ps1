@@ -12,7 +12,7 @@ try {
   Copy-Item -LiteralPath 'src\App.config' -Destination 'release\CodexNotice.exe.config'
   Copy-Item -LiteralPath 'src\DeepSeekNotice.mjs' -Destination 'release\DeepSeekNotice-1.0.5.mjs'
   if($Test){
-    & $compiler /nologo /target:exe /platform:x64 /optimize+ /utf8output /codepage:65001 /win32manifest:src\App.manifest /main:Tests /out:release\Tests.exe @references @sources tests\Tests.cs tests\WindowsTests.cs tests\EditorTests.cs
+    & $compiler /nologo /target:exe /platform:x64 /optimize+ /utf8output /codepage:65001 /win32manifest:src\App.manifest /main:Tests /out:release\Tests.exe @references @sources tests\Tests.cs tests\WindowsTests.cs tests\EditorTests.cs tests\ScopeTests.cs
     if($LASTEXITCODE -ne 0){throw 'Test build failed'}
     Copy-Item -LiteralPath 'src\App.config' -Destination 'release\Tests.exe.config'
     & .\release\Tests.exe (Join-Path $taskRoot 'release\dashboard.png') | Tee-Object -FilePath 'release\tests.json'

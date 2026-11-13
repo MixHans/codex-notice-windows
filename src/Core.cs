@@ -74,7 +74,7 @@ namespace CodexNotice {
     [ScriptIgnore] public bool TemplatesUpgraded;
     public bool Enabled=true,Startup=false,Debug=false,DeepSeekEnabled=true;
     public string Webhook="",Theme="system",Scope="all",CodexPath="";
-    public List<string> Projects=new List<string>(),Threads=new List<string>();
+    public List<string> Projects=new List<string>(),Threads=new List<string>(),ExcludedThreads=new List<string>();
     public Dictionary<string,Template> Templates=new Dictionary<string,Template>();
     public static readonly string[] Kinds={"progress","needs_input","approval","ended","interrupted","paused","test"};
     public Config() { foreach(string kind in Kinds) Templates[kind]=Template.Recommended(kind); }
@@ -90,9 +90,9 @@ namespace CodexNotice {
       Save();Log.Write("info","default_templates_updated","仅更新未改动的旧默认模板，用户自定义模板保留");
     }
     public void Validate() {
-      if(Version!=1 || !new[]{"all","selected"}.Contains(Scope) || !new[]{"light","dark","system"}.Contains(Theme) || Projects==null || Threads==null || Templates==null || Projects.Count>500 || Threads.Count>500) throw new Exception("设置结构无法识别，已停止通知，请修复本地配置");
+      if(Version!=1 || !new[]{"all","selected"}.Contains(Scope) || !new[]{"light","dark","system"}.Contains(Theme) || Projects==null || Threads==null || ExcludedThreads==null || Templates==null || Projects.Count>500 || Threads.Count>500 || ExcludedThreads.Count>2000) throw new Exception("设置结构无法识别，已停止通知，请修复本地配置");
       foreach(string p in Projects) if(!Path.IsPathRooted(p)) throw new Exception("项目需要绝对路径");
-      foreach(string t in Threads) if(!Regex.IsMatch(t??"",@"^[\w-]{1,120}$")) throw new Exception("会话编号格式无效");
+      foreach(string t in Threads.Concat(ExcludedThreads)) if(!Regex.IsMatch(t??"",@"^[\w-]{1,120}$")) throw new Exception("会话编号格式无效");
       foreach(string k in Kinds) { if(!Templates.ContainsKey(k)) Templates[k]=Template.Recommended(k);if(Templates[k]==null)throw new Exception("模板无效");Templates[k].Validate(); }
     }
     public void Save() { Validate();TemplateRevision=1;Files.Atomic(Files.At("settings.json"),Json.Write(this));TemplatesUpgraded=false; }
@@ -218,11 +218,12 @@ namespace CodexNotice {
       this.Config=config;this.transport=transport;
       State=File.Exists(Files.At("state.json"))?Json.Read<State>(File.ReadAllText(Files.At("state.json"))):new State();
       if(State==null || State.Version!=1 || State.History==null || State.Outbox==null)throw new Exception("运行状态损坏，未开始发送，请查看日志");
-      ResetDay(DateTime.Now);foreach(var d in State.Outbox.Where(x=>x.Status=="sending")){d.Status="failed";d.Error="delivery_unknown_after_restart";} Save();
+      ResetDay(DateTime.Now);foreach(var d in State.Outbox.Where(x=>x.Status=="sending")){d.Status="failed";d.Error="delivery_unknown_after_restart";}DiscardOutsideScope();Save();
     }
     public void ResetDay(DateTime localNow) { string day=localNow.ToString("yyyy-MM-dd");if(State.Day!=day){State.Day=day;State.Today=0;} }
     public bool Allowed(Event e) {
       if(e.Provider=="deepseek")return Config.DeepSeekEnabled;
+      if(Config.ExcludedThreads.Contains(e.Session))return false;
       var chat=State.Chats.FirstOrDefault(c=>c.Id==e.Session);if(chat!=null && chat.Kind=="secondary")return false;
       return Config.Scope=="all" || Config.Threads.Contains(e.Session) || Config.Projects.Any(p=>Within(e.Cwd,p));
     }
@@ -268,13 +269,15 @@ namespace CodexNotice {
     }
     public void Test() { var e=new Event {Id=Guid.NewGuid().ToString("N"),Kind="test",Project="Codex 消息通知",Session="本机测试",Summary="企微 Webhook 测试消息。",At=DateTime.UtcNow.ToString("o")};Queue(e);Save(); }
     public void Save() {Files.Atomic(Files.At("state.json"),Json.Write(State));}
+    public int DiscardOutsideScope(){var removed=State.Outbox.Where(d=>d.Status!="sending"&&d.Event.Kind!="test"&&!Allowed(d.Event)).ToList();foreach(var d in removed){State.Outbox.Remove(d);foreach(var h in State.History.Where(h=>h.Id==d.Event.Id)){h.Status="cancelled";h.Error="scope_changed";}}if(removed.Count>0)Log.Write("info","queued_notifications_cancelled",removed.Count.ToString());return removed.Count;}
+    public void ApplyConfig(Config config){Config=config;DiscardOutsideScope();Save();}
     public void Drain() {
       var events=new List<KeyValuePair<string,Event>>();
       foreach(string path in Directory.GetFiles(Files.At("queue"),"*.json").Take(500))try {if(new FileInfo(path).Length>16000)throw new Exception("oversize");var e=Json.Read<Event>(File.ReadAllText(path));if(e==null || !new[]{"codex","deepseek"}.Contains(e.Provider) || (e.Provider=="deepseek"&&e.Kind!="ended") || !new[]{"catalog","progress","needs_input","resolved","approval","ended","interrupted","paused"}.Contains(e.Kind))throw new Exception("shape");events.Add(new KeyValuePair<string,Event>(path,e));}catch{Log.Write("warn","queue_parse_failed");File.Delete(path);}
       foreach(var pair in events.OrderBy(p=>p.Value.Order)) {Ingest(pair.Value);Save();File.Delete(pair.Key);}
     }
     public async Task Tick() {
-      ResetDay(DateTime.Now);Drain();
+      ResetDay(DateTime.Now);Drain();if(DiscardOutsideScope()>0)Save();
       State.Attempts.RemoveAll(t=>DateTime.UtcNow-t>TimeSpan.FromSeconds(60));
       if(State.Attempts.Count>=18)return;
       if(State.Attempts.Count>0 && DateTime.UtcNow-State.Attempts.Last()<TimeSpan.FromSeconds(3.5))return;
@@ -287,10 +290,11 @@ namespace CodexNotice {
       string result;try {result=await transport.Post(url,Json.Write(new Dictionary<string,object>{{"msgtype",d.Type},{d.Type,new{content=d.Body}}}));}catch{result="transport_error";}
       d.Error=result;State.LastError=result;Log.Write("debug","delivery_finished",d.Event.Kind+" elapsed_ms "+started.ElapsedMilliseconds);
       if(result=="") {d.Status="delivered";State.Today++;State.LastSend=DateTimeOffset.Now.ToString("o");if(d.Event.Kind=="ended"||d.Event.Kind=="interrupted")State.Terminal[d.Event.Key]=d.Event.Kind;Log.Write("info","delivery_ok",d.Event.Kind);}
+      else if(d.Event.Kind!="test"&&!Allowed(d.Event)){d.Status="cancelled";d.Error="scope_changed";State.LastError="";Log.Write("info","sending_retry_cancelled_by_scope");}
       else {bool retry=new[]{"network_error","network_timeout","transport_error","http_429","http_500","http_502","http_503","wecom_45009"}.Contains(result);d.Status=retry && d.Attempts<3?"pending":"failed";d.Next=DateTime.UtcNow.AddSeconds(result=="wecom_45009"?60:Math.Pow(2,d.Attempts)*2);Log.Write("warn","delivery_failed",result);}
-      State.History.RemoveAll(h=>h.Id==d.Event.Id);State.History.Insert(0,new HistoryItem {Id=d.Event.Id,At=DateTimeOffset.Now.ToString("o"),Kind=d.Event.Kind,Project=d.Event.Project,Session=d.Event.Session,Body=d.Body,Status=d.Status,Error=result});if(State.History.Count>50)State.History.RemoveRange(50,State.History.Count-50);
-      State.Outbox.RemoveAll(x=>x.Status=="delivered");if(State.Terminal.Count>1000){foreach(string k in State.Terminal.Keys.Take(State.Terminal.Count-1000).ToArray())State.Terminal.Remove(k);}Save();
+      State.History.RemoveAll(h=>h.Id==d.Event.Id);State.History.Insert(0,new HistoryItem {Id=d.Event.Id,At=DateTimeOffset.Now.ToString("o"),Kind=d.Event.Kind,Project=d.Event.Project,Session=d.Event.Session,Body=d.Body,Status=d.Status,Error=d.Error});if(State.History.Count>50)State.History.RemoveRange(50,State.History.Count-50);
+      State.Outbox.RemoveAll(x=>x.Status=="delivered"||x.Status=="cancelled");if(State.Terminal.Count>1000){foreach(string k in State.Terminal.Keys.Take(State.Terminal.Count-1000).ToArray())State.Terminal.Remove(k);}Save();
     }
-    public bool Retry(string id) {var d=State.Outbox.FirstOrDefault(x=>x.Event.Id==id && x.Status=="failed");if(d==null)return false;d.Status="pending";d.Attempts=0;d.Next=DateTime.UtcNow;Save();return true;}
+    public bool Retry(string id) {var d=State.Outbox.FirstOrDefault(x=>x.Event.Id==id && x.Status=="failed");if(d==null)return false;if(d.Event.Kind!="test"&&!Allowed(d.Event)){DiscardOutsideScope();Save();return false;}d.Status="pending";d.Attempts=0;d.Next=DateTime.UtcNow;Save();return true;}
   }
 }
